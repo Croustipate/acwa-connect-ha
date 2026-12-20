@@ -218,15 +218,31 @@ class AcwaApiClient:
                         ) as resp2:
                             if resp2.status == 401:
                                 raise AcwaAuthError("Token expiré — reconfigurer l'intégration")
-                            resp2.raise_for_status()
+                            await self._raise_for_status(resp2)
                             return await self._parse(resp2)
                     raise AcwaAuthError("Token expiré — reconfigurer l'intégration")
-                resp.raise_for_status()
+                await self._raise_for_status(resp)
                 return await self._parse(resp)
         except AcwaAuthError:
             raise
         except aiohttp.ClientError as err:
             raise AcwaApiError(f"Erreur réseau : {err}") from err
+
+    @staticmethod
+    async def _raise_for_status(resp: aiohttp.ClientResponse) -> None:
+        """Lève AcwaApiError en incluant le début de la réponse du serveur.
+
+        Le simple code HTTP (ex. 500) ne suffit pas à diagnostiquer un problème :
+        l'API explique parfois la cause dans le corps de la réponse.
+        """
+        if resp.status < 400:
+            return
+        try:
+            body = (await resp.text())[:200].strip()
+        except Exception:  # noqa: BLE001 - corps illisible : on garde le code seul
+            body = ""
+        detail = f" — réponse : {body}" if body else ""
+        raise AcwaApiError(f"Erreur API {resp.status} ({resp.reason}){detail}")
 
     @staticmethod
     async def _parse(resp: aiohttp.ClientResponse) -> Any:
